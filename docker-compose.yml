@@ -1,0 +1,124 @@
+version: '3.8'
+
+services:
+  # Dashboard for visualizing message flow
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    container_name: dashboard
+    ports:
+      - "9000:8090"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservices-net
+    restart: unless-stopped
+
+  # API Gateway (Nginx)
+  api_gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    container_name: api_gateway
+    ports:
+      - "80:80"        # Main gateway port
+    depends_on:
+      - commercial_service
+      - ocr_service
+      - risk_management_service
+      - rabbitmq
+      - dashboard
+    networks:
+      - microservices-net
+    restart: unless-stopped
+
+  # RabbitMQ Message Broker
+  rabbitmq:
+    image: rabbitmq:3.12-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"      # AMQP protocol port
+      - "15672:15672"    # Management UI
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - microservices-net
+
+  # Commercial Service
+  commercial_service:
+    build:
+      context: .
+      dockerfile: Dockerfile.commercial
+    container_name: commercial_service
+    ports:
+      - "8001:8001"
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservices-net
+    restart: unless-stopped
+
+  # OCR Service
+  ocr_service:
+    build:
+      context: .
+      dockerfile: Dockerfile.ocr
+    container_name: ocr_service
+    ports:
+      - "8002:8002"
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservices-net
+    restart: unless-stopped
+
+  # Risk Management Service
+  risk_management_service:
+    build:
+      context: .
+      dockerfile: Dockerfile.risk
+    container_name: risk_management_service
+    ports:
+      - "8003:8003"
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microservices-net
+    restart: unless-stopped
+
+  # Banking App (Client)
+  banking_app:
+    build:
+      context: .
+      dockerfile: Dockerfile.banking
+    container_name: banking_app
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+    depends_on:
+      - rabbitmq
+      - commercial_service
+      - ocr_service
+      - risk_management_service
+    networks:
+      - microservices-net
+
+networks:
+  microservices-net:
+    driver: bridge
